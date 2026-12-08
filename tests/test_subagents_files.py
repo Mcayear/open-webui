@@ -85,7 +85,7 @@ class SubagentDelegationFilesTest(unittest.IsolatedAsyncioTestCase):
         async def build_request(source, user_id, *, internal):
             return RequestStub(source.app)
 
-        async def create_task(redis, coroutine, id=None, task_id=None):
+        async def create_run(redis, coroutine, id=None, run_id=None):
             return id, asyncio.create_task(coroutine)
 
         app = SimpleNamespace(state=SimpleNamespace(redis=None, CHAT_COMPLETION_HANDLER=completion_handler))
@@ -99,7 +99,7 @@ class SubagentDelegationFilesTest(unittest.IsolatedAsyncioTestCase):
                 '_build_request': build_request,
                 '_foreground_semaphore': None,
                 'add_or_update_system_message': lambda system, messages, append=True: messages,
-                'create_task': create_task,
+                'create_run': create_run,
             }
         )
         # An automation uses the upstream foreground path; isolate only socket IO.
@@ -163,7 +163,7 @@ class SubagentDelegationFilesTest(unittest.IsolatedAsyncioTestCase):
     async def test_persisted_current_image_uses_upstream_lookup(self):
         image = {'id': 'image-1', 'type': 'image', 'url': '/api/v1/files/image-1/content'}
         result, recorded = await self.run_delegation(
-            messages={'current': {'role': 'user', 'files': [image]}}, file_ids=['image-1']
+            messages={'current': {'role': 'user', 'user_id': 'user-1', 'files': [image]}}, file_ids=['image-1']
         )
         self.assertRegex(result, r'^Subagent chat: [^\n]+\n\nAttachments reviewed$')
         self.assert_forwarded(recorded, [image])
@@ -171,10 +171,19 @@ class SubagentDelegationFilesTest(unittest.IsolatedAsyncioTestCase):
     async def test_historical_image_recognized_by_content_type(self):
         image = {'id': 'old-image', 'content_type': 'image/png', 'url': '/api/v1/files/old-image/content'}
         result, recorded = await self.run_delegation(
-            messages={'old': {'role': 'user', 'files': [image]}}, file_ids=['old-image']
+            messages={'old': {'role': 'user', 'user_id': 'user-1', 'files': [image]}}, file_ids=['old-image']
         )
         self.assertRegex(result, r'^Subagent chat: [^\n]+\n\nAttachments reviewed$')
         self.assert_forwarded(recorded, [image])
+
+    async def test_other_users_historical_images_are_not_forwarded(self):
+        image = {'id': 'private-image', 'type': 'image', 'url': '/api/v1/files/private-image/content'}
+        result, recorded = await self.run_delegation(
+            messages={'other': {'role': 'user', 'user_id': 'other-user', 'files': [image]}},
+            file_ids=['private-image'],
+        )
+        self.assertEqual(result, 'Error: file_ids not attached or unavailable: private-image')
+        self.assertEqual(recorded, {})
 
     async def test_top_level_document_with_nested_file_id(self):
         document = {'file': {'id': 'document-1'}, 'type': 'file'}
@@ -187,7 +196,7 @@ class SubagentDelegationFilesTest(unittest.IsolatedAsyncioTestCase):
         metadata = {'files': [image], 'user_message': {'files': [copy.deepcopy(image)]}}
         result, recorded = await self.run_delegation(
             metadata=metadata,
-            messages={'current': {'role': 'user', 'files': [image]}},
+            messages={'current': {'role': 'user', 'user_id': 'user-1', 'files': [image]}},
             file_ids=['image-1', image['url']],
         )
         self.assertRegex(result, r'^Subagent chat: [^\n]+\n\nAttachments reviewed$')

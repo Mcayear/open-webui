@@ -1,5 +1,8 @@
 name: Create and publish Docker images with specific build args
 
+permissions:
+  contents: read
+
 on:
   workflow_dispatch:
   push:
