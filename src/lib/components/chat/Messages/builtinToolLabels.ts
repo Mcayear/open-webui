@@ -13,6 +13,7 @@ const labels = (t: Translate, name: string): Labels | null => {
 			return [t('Generating video'), t('Generated video'), t('Failed to generate video')];
 
 		// Web and code
+		case 'search_images':
 		case 'search_web':
 			return [t('Searching the web'), t('Searched the web'), t('Failed to search the web')];
 		case 'fetch_url':

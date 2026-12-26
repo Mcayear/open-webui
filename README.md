@@ -99,6 +99,8 @@ See the [ecosystem documentation](https://docs.openwebui.com/ecosystem/) for det
 
 Select DeepSeek in Admin Settings → Web Search to use the Search API. DeepSeek Fetch is available as a web loader with `WEB_LOADER_ENGINE=deepseek`, sharing `DEEPSEEK_SEARCH_API_KEY` (or the `DEEPSEEK_API_KEY` environment fallback) with DeepSeek Search. Its Markdown response is parsed into readable text before retrieval or model input, preserving code content, table cell separators, and link and image URLs.
 
+With Web Search enabled for a chat that uses native function calling, ask the model to find images by description or to find the source of an attached image. The `search_images` tool can send one public image URL or one selected image from the current message to DeepSeek, optionally with search terms and a crop region. A crop specifies which area DeepSeek should search. **The full selected image is sent.** Text-only searches leave attachments out. Expand the tool call to see previews and source pages. DeepSeek's temporary image links expire after seven days.
+
 ### Troubleshooting and Updates
 
 See the [troubleshooting guide](https://docs.openwebui.com/troubleshooting/) for connection issues and the [updating guide](https://docs.openwebui.com/getting-started/updating) to update your installation.

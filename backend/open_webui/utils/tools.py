@@ -81,6 +81,7 @@ from open_webui.tools.builtin import (
     search_channel_messages,
     search_channels,
     search_chats,
+    search_images,
     search_knowledge_bases,
     search_knowledge_files,
     search_memories,
@@ -736,6 +737,7 @@ async def get_builtin_tools(
     config = await Config.get_many(
         'memories.enable',
         'web.search.enable',
+        'web.search.engine',
         'image_generation.enable',
         'images.edit.enable',
         'video_generation.enable',
@@ -919,6 +921,8 @@ async def get_builtin_tools(
         and await has_user_permission('web_search')
     ):
         builtin_functions.extend([search_web, fetch_url])
+        if config.get('web.search.engine') == 'deepseek':
+            builtin_functions.append(search_images)
 
     # Add the image tool if builtin category enabled, generation or editing
     # globally enabled, and allowed by model capability.

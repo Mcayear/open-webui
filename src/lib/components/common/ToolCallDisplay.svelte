@@ -19,6 +19,7 @@
 	import Image from './Image.svelte';
 	import FullHeightIframe from './FullHeightIframe.svelte';
 	import DiffBlock from '$lib/components/chat/Messages/DiffBlock.svelte';
+	import ImageSearchResults from '$lib/components/chat/Messages/ImageSearchResults.svelte';
 	import {
 		agentViewName,
 		agentViewOutput,
@@ -49,6 +50,7 @@
 	export let open = false;
 	export let grouped = false;
 	export let allowEmbeds = false;
+	export let showImageResults = false;
 	export let className = '';
 	export let resolvable = false;
 	export let resolving = false;
@@ -497,7 +499,17 @@
 								{$i18n.t('Output')}
 							</div>
 							<div class="w-full max-w-none!">
-								{#if typeof parsedResult === 'object' && parsedResult !== null}
+								{#if showImageResults && Array.isArray(parsedResult) && parsedResult.length}
+									<ImageSearchResults results={parsedResult} />
+									<details class="mt-2 text-xs text-base-500">
+										<summary class="cursor-pointer">{$i18n.t('JSON')}</summary>
+										<pre class="mt-1 overflow-auto max-h-80">{JSON.stringify(
+												parsedResult,
+												null,
+												2
+											)}</pre>
+									</details>
+								{:else if typeof parsedResult === 'object' && parsedResult !== null}
 									<pre
 										class="text-xs text-base-600 dark:text-base-300 whitespace-pre font-mono bg-base-50 dark:bg-base-900 rounded-lg p-2 overflow-x-auto">{JSON.stringify(
 											parsedResult,

@@ -201,6 +201,8 @@
 							attributes={detailToken.attributes}
 							view={detailToken.view ?? null}
 							resultContent={detailToken.text}
+							showImageResults={allowEmbeds &&
+								detailToken.attributes.tool_id === 'builtin:search_images'}
 							grouped={true}
 							resolvable={!!chatId && !!messageId && (save || allowToolApproval)}
 							resolving={resolvingCallId === detailToken.attributes?.id}
@@ -308,6 +310,7 @@
 				attributes={detailToken.attributes}
 				view={detailToken.view ?? null}
 				resultContent={detailToken.text}
+				showImageResults={allowEmbeds && detailToken.attributes.tool_id === 'builtin:search_images'}
 				{allowEmbeds}
 				resolvable={!!chatId && !!messageId && (save || allowToolApproval)}
 				resolving={resolvingCallId === detailToken.attributes?.id}

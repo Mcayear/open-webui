@@ -205,7 +205,7 @@ async def get_file_url_from_base64(request, base64_file_string, metadata, user):
     return None
 
 
-async def get_image_base64_from_file_id(id: str, user=None) -> Optional[str]:
+async def get_image_base64_from_file_id(id: str, user=None, *, max_bytes: int | None = None) -> Optional[str]:
     file = await Files.get_file_by_id(id)
     if not file:
         return None
@@ -227,7 +227,10 @@ async def get_image_base64_from_file_id(id: str, user=None) -> Optional[str]:
         # Check if the file already exists in the cache
         if file_path.is_file():
             async with aiofiles.open(file_path, 'rb') as image_file:
-                encoded_string = base64.b64encode(await image_file.read()).decode('utf-8')
+                data = await image_file.read(max_bytes + 1 if max_bytes is not None else -1)
+            if max_bytes is not None and len(data) > max_bytes:
+                return None
+            encoded_string = base64.b64encode(data).decode('utf-8')
             content_type = mimetypes.guess_type(file_path.name)[0] or (file.meta or {}).get('content_type')
             if not content_type and ENABLE_IMAGE_CONTENT_TYPE_EXTENSION_FALLBACK:
                 content_type = _IMAGE_MIME_FALLBACK.get(file_path.suffix.lower())

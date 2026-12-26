@@ -48,3 +48,8 @@ class SearchResult(BaseModel):
     link: str
     title: str | None
     snippet: str | None
+
+
+class ImageSearchResult(SearchResult):
+    # Keep the source page in link, separate from the matched image and its preview.
+    image: dict[str, str | None]

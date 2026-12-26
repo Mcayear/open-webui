@@ -33,6 +33,7 @@ from open_webui.models.messages import Message, Messages
 from open_webui.models.notes import NotePageConflict, Notes, get_content_files, get_page, matching_page
 from open_webui.models.users import UserModel, Users, UserSettings
 from open_webui.retrieval.utils import filter_source_metadata, get_app_reranking_function, get_content_from_url
+from open_webui.retrieval.web.deepseek import DEEPSEEK_MAX_IMAGE_BYTES
 from open_webui.routers.images import (
     CreateImageForm,
     EditImageForm,
@@ -71,6 +72,7 @@ from open_webui.utils.access_control.notes import has_note_access
 from open_webui.utils.chat_id import is_saved_chat_id
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.memory import get_chat_search_condition
+from open_webui.utils.misc import is_raster_image_content_type
 from open_webui.utils.notifications import notify_target
 from open_webui.utils.sanitize import sanitize_code
 from open_webui.utils.skill_files import SkillFile, SkillFileOperation, skill_content_page, skill_overview
@@ -277,6 +279,110 @@ async def search_web(
         )
     except Exception as e:
         log.exception(f'search_web error: {e}')
+        return JSONCodec.dumps({'error': str(e)})
+
+
+async def _search_image_attachment(index: int, metadata: dict, user: UserModel | None) -> dict:
+    from open_webui.utils.files import FILE_CONTENT_URL_PATTERN, get_image_base64_from_file_id
+
+    message = metadata.get('user_message') or {}
+    if not user or (message.get('user_id') and message['user_id'] != user.id):
+        raise ValueError('Image attachment unavailable')
+    images = [
+        item
+        for item in message.get('files') or []
+        if item.get('type') == 'image' or is_raster_image_content_type(item.get('content_type'))
+    ]
+    if type(index) is not int or not 1 <= index <= len(images):
+        raise ValueError('Select an image from the current message by its 1-based index')
+
+    item = images[index - 1]
+    url = item.get('url') or item.get('id') or ''
+    if url.startswith(('https://', 'http://')):
+        return {'url': url}
+    if not url.startswith('data:'):
+        # Saved chats carry a file ID or content path. Resolve it with the
+        # caller's permissions and never send a private file URL to DeepSeek.
+        match = FILE_CONTENT_URL_PATTERN.match(url)
+        url = await get_image_base64_from_file_id(
+            match.group(1) if match else url, user=user, max_bytes=DEEPSEEK_MAX_IMAGE_BYTES
+        )
+    header, _, data = (url or '').partition(',')
+    if header.lower() not in {
+        'data:image/jpeg;base64',
+        'data:image/png;base64',
+        'data:image/gif;base64',
+        'data:image/webp;base64',
+    }:
+        raise ValueError('Expected an accessible JPEG, PNG, GIF or WebP attachment of at most 32 MiB')
+    return {'base64': data}
+
+
+async def search_images(
+    query: Optional[str] = None,
+    image_url: Optional[str] = None,
+    image_index: Optional[int] = None,
+    region: Optional[dict[str, float]] = None,
+    count: Optional[int] = None,
+    __request__: Request = None,
+    __user__: dict = None,
+    __metadata__: dict = None,
+) -> str:
+    """
+    Find existing images on the web by text, or reverse search a single image with DeepSeek.
+    Only send an image when the user asks to search by that image. Use image.url or
+    image.thumbnail_url unchanged for previews (valid for 7 days) and cite link as the source page.
+
+    :param query: Search terms. Optional when searching by an image.
+    :param image_url: Public HTTP(S) image URL for reverse search. Omit when using image_index.
+    :param image_index: 1-based position among images in the current user message. Sends that image to DeepSeek.
+    :param region: Optional crop for reverse search with x_min, y_min, x_max, y_max in [0, 1].
+    :param count: Number of results, capped by the configured search limit.
+    """
+    if __request__ is None:
+        return JSONCodec.dumps({'error': 'Request context not available'})
+
+    try:
+        config = await Config.get_many(
+            'web.search.enable',
+            'web.search.engine',
+            'web.search.result_count',
+            'web.search.domain.filter_list',
+            'web.search.deepseek_search_api_key',
+        )
+        if not config['web.search.enable'] or config['web.search.engine'] != 'deepseek':
+            raise ValueError('Image search requires DeepSeek web search')
+        if config['web.search.result_count'] is None:
+            config['web.search.result_count'] = 5
+        if count is not None:
+            if type(count) is not int:
+                raise ValueError('Expected an integer result count')
+            config['web.search.result_count'] = max(1, min(count, config['web.search.result_count']))
+
+        user = UserModel(**__user__) if __user__ else None
+        image = None
+        if image_index is not None:
+            if image_url is not None:
+                raise ValueError('Choose either image_url or image_index')
+            image = await _search_image_attachment(image_index, __metadata__ or {}, user)
+        elif image_url is not None:
+            image = {'url': image_url}
+        if region is not None:
+            if image is None:
+                raise ValueError('A region requires an image')
+            image['region'] = region
+
+        results = await _search_web(
+            __request__,
+            config['web.search.engine'],
+            query,
+            user,
+            config=config,
+            search_type='image_to_image' if image is not None else 'text_to_image',
+            image=image,
+        )
+        return JSONCodec.dumps([result.model_dump() for result in results], ensure_ascii=False)
+    except Exception as e:
         return JSONCodec.dumps({'error': str(e)})
 
 

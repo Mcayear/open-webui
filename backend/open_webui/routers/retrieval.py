@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 from functools import partial
 from pathlib import Path
-from typing import Callable, Iterator, Optional, Sequence, Union
+from typing import Callable, Iterator, Literal, Optional, Sequence, Union
 from urllib.parse import unquote, urlparse
 
 import tiktoken
@@ -455,7 +455,9 @@ class ProcessUrlResponse(BaseModel):
 
 
 class SearchForm(BaseModel):
-    queries: list[str]
+    queries: list[str] = Field(default_factory=list)
+    type: Literal['text', 'text_to_image', 'image_to_image'] = 'text'
+    image: dict | None = None
 
 
 @router.get('/embedding')
@@ -2326,7 +2328,14 @@ async def process_web(
 
 
 async def search_web(
-    request: Request, engine: str, query: str, user=None, *, config: dict | None = None
+    request: Request,
+    engine: str,
+    query: str | None,
+    user=None,
+    *,
+    config: dict | None = None,
+    search_type: str = 'text',
+    image: dict | None = None,
 ) -> list[SearchResult]:
     """Dispatch a web search query to the configured engine and return results.
 
@@ -2336,6 +2345,8 @@ async def search_web(
     """
 
     # TODO: add playwright to search the web
+    if engine != 'deepseek' and (search_type != 'text' or image is not None):
+        raise ValueError('Image search requires the DeepSeek search engine')
     if config is None:
         config = await Config.get_many(*RETRIEVAL_CONFIG_KEYS.values())
     if engine == 'ollama_cloud':
@@ -2368,6 +2379,8 @@ async def search_web(
                 query,
                 config['web.search.result_count'],
                 config['web.search.domain.filter_list'],
+                search_type=search_type,
+                image=image,
             )
         else:
             raise Exception('No DEEPSEEK_SEARCH_API_KEY found in environment variables')
@@ -2733,9 +2746,25 @@ async def process_web_search(request: Request, form_data: SearchForm, user=Depen
     urls = []
     result_items = []
 
+    if not form_data.queries and form_data.type != 'image_to_image':
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail='A search query is required')
+    if form_data.type == 'image_to_image' and len(form_data.queries) > 1:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail='Expected at most one query per image')
+
     try:
         logging.debug('trying to web search with %s', (config['web.search.engine'], form_data.queries))
 
+        search_query = partial(
+            search_web,
+            request,
+            config['web.search.engine'],
+            user=user,
+            config=config,
+            search_type=form_data.type,
+            image=form_data.image,
+        )
+        # Reverse image search can use just the image, with no auxiliary query.
+        queries = form_data.queries or [None]
         # Use semaphore to limit concurrent requests based on WEB_SEARCH_CONCURRENT_REQUESTS
         # 0 or None = unlimited (previous behavior), positive number = limited concurrency
         # Set to 1 for sequential execution (rate-limited APIs like Brave free tier)
@@ -2747,27 +2776,11 @@ async def process_web_search(request: Request, form_data: SearchForm, user=Depen
 
             async def search_query_with_semaphore(query):
                 async with semaphore:
-                    return await search_web(
-                        request,
-                        config['web.search.engine'],
-                        query,
-                        user,
-                        config=config,
-                    )
+                    return await search_query(query)
 
-            search_tasks = [search_query_with_semaphore(query) for query in form_data.queries]
+            search_tasks = [search_query_with_semaphore(query) for query in queries]
         else:
-            # Unlimited parallel execution
-            search_tasks = [
-                search_web(
-                    request,
-                    config['web.search.engine'],
-                    query,
-                    user,
-                    config=config,
-                )
-                for query in form_data.queries
-            ]
+            search_tasks = [search_query(query) for query in queries]
 
         search_results = await asyncio.gather(*search_tasks)
 
@@ -2793,6 +2806,17 @@ async def process_web_search(request: Request, form_data: SearchForm, user=Depen
             status_code=status.HTTP_404_NOT_FOUND,
             detail=ERROR_MESSAGES.DEFAULT('No results found from web search'),
         )
+
+    # Image matches are already complete. Loading or embedding the source page
+    # can discard the match and would make it depend on a second HTTP request.
+    if form_data.type != 'text':
+        return {
+            'status': True,
+            'collection_name': None,
+            'filenames': urls,
+            'items': [item.model_dump() for item in result_items],
+            'loaded_count': len(result_items),
+        }
 
     try:
         if config['web.search.bypass_web_loader']:

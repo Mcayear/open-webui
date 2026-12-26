@@ -118,6 +118,22 @@
 
 ## 本地功能：DeepSeek 搜索与网页加载
 
+### 图片搜索
+
+根据 [DeepSeek Search 图片搜索指南](https://api-docs.deepseek.com/zh-cn/guides/search/)，在同一个 Search 接口上按次选择搜索类型。保留 `search_web` 和旧版自动联网检索的文本行为。选择 DeepSeek 作为搜索引擎并开启聊天联网搜索后，支持原生工具调用的模型可使用 `search_images`。该工具沿用联网搜索的总开关、模型能力、用户权限、结果数上限和来源页域名过滤。单独启用 DeepSeek 网页加载不会注册此工具。
+
+- 只传 `query` 时以文搜图（`text_to_image`）。随消息上传图片不会自动触发以图搜图。
+- 以图搜图（`image_to_image`）时，工具选择一个公网 `image_url` 或当前用户消息中的 `image_index`。序号从 1 开始，只计算图片。可附加 `query` 和 `region`。相对坐标 `x_min`、`y_min`、`x_max`、`y_max` 在 0 到 1 之间，默认范围为整图。**区域由 DeepSeek 处理，服务端仍收到整张图片或其地址。**
+- 外部地址通过 `validate_url` 检查后交由 DeepSeek 获取。当前消息中的内部文件 ID 和内容路径通过 `get_image_base64_from_file_id` 校验访问权限，读取上限为 32 MiB。临时聊天支持图片 Data URL。工具把选中图片的纯 Base64 放入给 DeepSeek 的请求体，无需模型生成或回传图片字节。支持 JPEG、PNG、GIF、WebP，实际文件格式和像素尺寸由 DeepSeek 校验。
+- 直接调用 `POST /api/v1/retrieval/process/web/search` 时，使用 `{"type":"text_to_image","queries":["雪山日出"]}`，或 `{"type":"image_to_image","image":{"url":"https://example.com/photo.jpg","region":{"x_max":0.5}}}`。反向搜索允许在 `queries` 中提供一条辅助词，也可以省略该字段。`image.url` 与 `image.base64` 二选一，后者只接受无 Data URL 前缀的标准 Base64。图片匹配直接通过 `items` 返回，跳过来源页抓取与向量入库。
+- `link` 始终指向来源页。`image` 保留提供方返回的 `originurl`、`image_alt`、`url` 和 `thumbnail_url`。后两项为七天有效的临时链接，按原值使用，可为空。摘要缺失时按顺序提取图文正文中的文本和图片说明。展开原生工具详情可查看缩略图、打开大图和访问来源页，缺少临时链接时保留来源页。预览不会自动加载第三方站点的 `originurl`。
+
+相关实现位于 `backend/open_webui/retrieval/web/{deepseek,main}.py`、`routers/retrieval.py`、`tools/builtin.py` 和 `utils/{tools,files}.py`。前端由 `StructuredOutputRenderer.svelte` 识别内置工具，在 `ToolCallDisplay.svelte` 中用 `ImageSearchResults.svelte` 展示结果，缺省状态标签见 `builtinToolLabels.ts`。
+
+使用与 CI 一致的 `backend/requirements-slim.lock` 安装后端依赖，执行 `python -m unittest discover -s tests -p 'test_deepseek_*.py' -v` 和 `npm run test:frontend -- --run`。`tests/test_deepseek_search.py` 覆盖请求、参数约束和结果转换，`tests/test_deepseek_image_search.py` 使用隔离的实际工具注册与 HTTP 路由验证权限、附件、域名过滤、加载器跳过和文本兼容性。`ImageSearchResults.test.ts` 验证链接保留与预览回退。合并上游时应分别验证两种搜图模式、附件权限与结果展示，按覆盖范围清理本地接入。
+
+### 搜索与网页加载维护记录
+
 - **v0.14.0 复核（2026-12-08）**：目标标签和当日 `dev`（`d740c114fb1c7866f9735841152e5fc8acd84b25`）均没有 Search/Fetch API、配置和管理接入，执行两者实际 get_web_loader 均拒绝 deepseek。保留共享密钥、独立加载与 Markdown 可读文本转换，合并版 23 项通过，含实际 fetch_url 返回值。采用上游第三方许可证生成和依赖变更，用 CI 同版 uv 0.12.10 重生成两份 Docker 锁。
 - **v0.13.5 复核（2026-11-26）**：目标标签及当日 dev（d331f062e6740fd188d856a77117576c300f4908）没有 Search/Fetch API、配置或管理选项；执行两者实际 get_web_loader 均拒绝 deepseek。保留全部接入，23 项回归通过，含实际 fetch_url 返回值；采用上游新增 asyncssh 和 Redis 8.2.0，并用 CI 同版 uv 0.12.10 重新生成完整/slim 锁。
 - **v0.13.4 复核**：目标标签及 2026-11-18 上游 `dev`（`4c62f4f6d1538f9453c6beafc7ce744b55e6b857`）均无 Search/Fetch API、密钥、提供商/加载器或管理选项覆盖；保留全部接入。合并版 23 项回归通过，含实际 `fetch_url` 返回值。采用上游带哈希的 Docker 依赖锁文件，并用 CI 同版 uv 0.12.10 重新生成两份锁，显式记录 `markdown-it-py==4.2.0` 的直接依赖来源；已有版本和哈希保持一致。
