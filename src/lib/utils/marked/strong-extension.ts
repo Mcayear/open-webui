@@ -3,6 +3,15 @@ import { Tokenizer, type MarkedExtension } from 'marked';
 // Chat responses commonly put punctuation or a space before the closing **,
 // immediately followed by more text. CommonMark does not treat that as a closer.
 export const relaxedStrong: MarkedExtension = {
+	hooks: {
+		// Marked 18 skips emStrong entirely if its masked closer scan sees only
+		// whitespace before **. Keep offsets intact and leave the source untouched.
+		emStrongMask(src) {
+			const end = src.lastIndexOf('**');
+			if (end <= 2 || !/[ \t]/.test(src[end - 1]) || src.indexOf('**') === end) return src;
+			return src.slice(0, end - 1) + 'x' + src.slice(end);
+		}
+	},
 	tokenizer: {
 		emStrong(this: Tokenizer, src, maskedSrc, prevChar) {
 			// Preserve standard emphasis, including nested and triple delimiters.

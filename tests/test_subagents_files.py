@@ -23,7 +23,7 @@ namespace = {
     'NON_SAVED_CHAT_ID_PREFIXES': ('temporary:', 'local:', 'channel:', 'folder:'),
 }
 for relative, names in (
-    ('utils/misc.py', {'is_raster_image_content_type', 'get_content_from_message'}),
+    ('utils/misc.py', {'get_media_capability', 'is_raster_image_content_type', 'get_content_from_message'}),
     ('utils/chat_id.py', {'is_saved_chat_id'}),
     ('utils/machines/__init__.py', {'machine_id_of'}),
     ('utils/subagents.py', {'delegate'}),
@@ -155,6 +155,9 @@ class SubagentDelegationFilesTest(unittest.IsolatedAsyncioTestCase):
         )
         context = {
             'form_data': {'messages': [message]},
+            'model_capabilities': {'vision': True},
+            'metadata': {'media_file_ids': []},
+            'get_media_capability': namespace['get_media_capability'],
             'is_raster_image_content_type': namespace['is_raster_image_content_type'],
         }
         exec(compile(ast.Module(body=[loop], type_ignores=[]), str(path), 'exec'), context)

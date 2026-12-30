@@ -113,8 +113,9 @@ class DeepSeekImageSearchTest(unittest.TestCase):
 
         path = Path(os.environ['DATA_DIR']) / 'photo.png'
         path.write_bytes(base64.b64decode(PNG))
-        photo = SimpleNamespace(id='photo', user_id=self.user.id, path=str(path))
+        photo = SimpleNamespace(id='photo', user_id=self.user.id, path=str(path), meta={})
         with (
+            patch.object(files, 'get_max_file_size_bytes', return_value=None) as size_limit,
             patch.object(files.Files, 'get_file_by_id', return_value=photo) as lookup,
             patch.object(files.Storage, 'get_file', return_value=path) as read,
             patch.object(files, 'has_access_to_file', return_value=False),
@@ -125,6 +126,9 @@ class DeepSeekImageSearchTest(unittest.TestCase):
             # Regular uploads use the bare ID as the URL. Keep the size cap local to image search.
             with patch.dict(self.params['__metadata__']['user_message']['files'][2], url='photo'):
                 self.assertEqual(json.loads(await search(image_index=2)), self.expected)
+            size_limit.return_value = 1
+            self.assertIsNone(await files.get_image_base64_from_file_id('photo', self.user, max_bytes=1024))
+            size_limit.return_value = 1024
             self.assertIsNone(await files.get_image_base64_from_file_id('photo', self.user, max_bytes=1))
             self.assertEqual(
                 await files.get_image_base64_from_file_id('photo', self.user), f'data:image/png;base64,{PNG}'

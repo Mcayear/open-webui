@@ -10,10 +10,10 @@
 
 # 待上游覆盖的本地修复
 
-基准为已合并的上游 `v0.14.0`（`f8e9e6cef`）；全部条目核对于 2026-12-08。后续版本须重新验证，本次依据见 [v0.14.0 合并记录](docs/upstream-v0.14.0-merge.md)。各项实现位置、测试命令、场景和清理条件见对应详情。
+基准为已合并的上游 `v0.14.3`（`dd63cdd5e`）；全部条目核对于 2026-12-30。后续版本须重新验证，本次依据见 [v0.14.3 合并记录](docs/upstream-v0.14.3-merge.md)。各项实现位置、测试命令、场景和清理条件见对应详情。
 
 1. **MinerU 图片保留与检索视觉输入**：云端 ZIP（含新增的 4.1 Tasks API）、4.x 内嵌图片、内部文件存储及检索图片传递仍有本地补丁。涉及 MinerU、文件入库、图片权限或检索消息组装时核对。[详情](docs/local-changes.md#mineru-images)
-2. **Markdown 加粗闭合兼容**：补充中文标点、尾随空格后的 `**` 闭合，保护代码、链接和转义语义。涉及 Marked 升级或消息 Markdown 渲染时核对。[详情](docs/local-changes.md#markdown-strong)
+2. **Markdown 加粗闭合兼容**：适配 Marked 18 的闭合扫描，补充中文标点、尾随空格后的 `**` 闭合，保护代码、链接和转义语义。涉及 Marked 升级或消息 Markdown 渲染时核对。[详情](docs/local-changes.md#markdown-strong)
 3. **Responses 推理努力参数转换**：将顶层 `reasoning_effort` 转为 `reasoning.effort`，保留原生配置优先级及 Chat Completions 行为。涉及 OpenAI 路由或高级参数转换时核对。[详情](docs/local-changes.md#responses-reasoning)
 4. **分享聊天延迟补滚中断**：初始化已采用上游；仍保留用户上滚后停止两帧补滚的修复。涉及分享页、消息滚动或 `autoScroll` 时核对。[详情](docs/local-changes.md#shared-chat-scroll)
 5. **Sub-agent 当前消息图片附件**：历史消息图片查找、用户归属检查、去重及转发已采用上游；仅补充当前请求尚未持久化的附件查找。涉及 `delegate`、附件选择或 sub-agent 消息持久化时核对。[详情](docs/local-changes.md#subagent-images)
@@ -22,6 +22,6 @@
 
 # 本地功能
 
-- **本地账号邮件重置密码**：登录页使用 SMTP 一次性重置码。涉及登录、改密、MFA 状态、会话撤销或 SMTP 配置时核对[维护详情](docs/local-changes.md#email-password-reset)。
+- **本地账号邮件重置密码**：登录页使用 SMTP 一次性重置码，申请与确认均排除已归档账号。涉及登录、改密、MFA 状态、会话撤销或 SMTP 配置时核对[维护详情](docs/local-changes.md#email-password-reset)。
 
-- **DeepSeek 搜索与网页加载** 支持网页搜索、以文搜图、以图搜图及独立网页加载。Search 与 Fetch 共享敏感密钥，Fetch Markdown 转为可读文本。涉及搜索提供商、`search_images`、图片附件与预览、网页加载、URL 安全、配置、管理界面或依赖时阅读 [详情](docs/local-changes.md#deepseek-search-fetch)。合并上游时也须针对新的目标 `dev` 检查部分覆盖情况并验证，按实际范围保留或移除。
+- **DeepSeek 搜索与网页加载** 支持网页搜索、以文搜图、以图搜图及独立网页加载。Search 与 Fetch 共享敏感密钥，Fetch Markdown 转为可读文本。搜图读取内部文件时同时遵守站点限制和 32 MiB 上限。涉及搜索提供商、`search_images`、图片附件与预览、网页加载、URL 安全、配置、管理界面或依赖时阅读 [详情](docs/local-changes.md#deepseek-search-fetch)。合并上游时也须针对新的目标 `dev` 检查部分覆盖情况并验证，按实际范围保留或移除。

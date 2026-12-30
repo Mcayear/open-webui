@@ -4,6 +4,7 @@ import base64
 import importlib.util
 import io
 import json
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -12,6 +13,8 @@ from unittest.mock import patch
 
 import requests
 from fastapi import HTTPException
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 
 spec = importlib.util.spec_from_file_location(
     'mineru_loader',

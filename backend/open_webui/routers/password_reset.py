@@ -67,11 +67,11 @@ async def check_access(request: Request, action: str):
 
 async def local_account(email, db):
     user = await Users.get_user_by_email(email, db=db)
-    if not user or user.oauth or user.scim:
+    if not user or user.archived_at is not None or user.oauth or user.scim:
         return None, None
     auth = await Auths.get_auth_by_id(user.id, db=db)
     # LDAP-only rows have a UUID placeholder rather than a local password hash.
-    if not auth or not auth.active or auth.email.lower() != email or not auth.password.startswith(('$2', '$argon2')):
+    if not auth or auth.email.lower() != email or not auth.password.startswith(('$2', '$argon2')):
         return None, None
     return user, auth
 

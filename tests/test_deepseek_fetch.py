@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import logging
 import math
+import sys
 import time
 import typing
 import unittest
@@ -16,10 +17,12 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import requests
 from fastapi.concurrency import run_in_threadpool
-from langchain_core.document_loaders import BaseLoader
-from langchain_core.documents import Document
+
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / 'backend'))
+from open_webui.retrieval.loaders.base import BaseLoader, Document
+
 loader_path = root / 'backend/open_webui/retrieval/web/utils.py'
 loader_source = ast.parse(loader_path.read_text(encoding='utf-8'))
 namespace = {

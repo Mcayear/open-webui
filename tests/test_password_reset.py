@@ -20,6 +20,7 @@ class PasswordResetTest(unittest.IsolatedAsyncioTestCase):
         import httpx
         from fastapi import FastAPI
         from open_webui.internal.db import Base, async_engine, engine, get_async_db
+        from open_webui.models.auth_sessions import AuthSession
         from open_webui.models.auths import Auth, Auths, MfaData
         from open_webui.models.users import User
         from open_webui.routers import password_reset as reset
@@ -38,12 +39,17 @@ class PasswordResetTest(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(async_engine.dispose)
         self.addCleanup(engine.dispose)
         async with async_engine.begin() as conn:
-            await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=[Auth.__table__, User.__table__]))
+            await conn.run_sync(
+                lambda c: Base.metadata.create_all(c, tables=[Auth.__table__, User.__table__, AuthSession.__table__])
+            )
         email = 'owner@example.com'
         user = await Auths.insert_new_auth(email, await get_password_hash('before'), 'Owner')
         await Auths.insert_new_auth('ldap@example.com', 'ldap-placeholder', 'LDAP')
         await Auths.insert_new_auth('sso@example.com', await get_password_hash('random'), 'SSO', oauth={'idp': 'sub'})
+        archived = await Auths.insert_new_auth('archived@example.com', await get_password_hash('before'), 'Archived')
         async with get_async_db() as db:
+            (await db.get(User, archived.id)).archived_at = 1
+            db.add(AuthSession(id='old', user_id=user.id, data={}, created_at=1, updated_at=1, expires_at=2**32))
             auth = await Auths.get_auth_by_id(user.id, db=db)
             await Auths.update_mfa_by_id(auth, MfaData(secret='existing-factor'), db=db)
             await db.commit()
@@ -70,7 +76,7 @@ class PasswordResetTest(unittest.IsolatedAsyncioTestCase):
 
                 with patch.dict(os.environ, PASSWORD_RESET_SMTP_PASSWORD='re_xxxxxx'):
                     self.assertEqual((await request(email)).status_code, 403)
-                for address in ('missing@example.com', 'sso@example.com', 'ldap@example.com'):
+                for address in ('missing@example.com', 'sso@example.com', 'ldap@example.com', 'archived@example.com'):
                     self.assertEqual((await request(address)).status_code, 202)
                 mail.assert_not_called()
                 self.assertEqual((await request(email.upper())).status_code, 202)
@@ -83,10 +89,19 @@ class PasswordResetTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(ticket.token_hash, reset.digest(code))
                 with patch.object(reset, 'time', SimpleNamespace(time=lambda: ticket.expires_at)):
                     self.assertEqual((await confirm(code)).status_code, 400)
+                async with get_async_db() as db:
+                    (await db.get(User, user.id)).archived_at = 1
+                    await db.commit()
+                self.assertEqual((await confirm(code)).status_code, 400)
+                async with get_async_db() as db:
+                    (await db.get(User, user.id)).archived_at = None
+                    await db.commit()
                 results = await asyncio.gather(confirm(code), confirm(code))
                 self.assertIn(sorted(r.status_code for r in results), ([200, 400], [200, 409]))
                 self.assertEqual((await confirm(code)).status_code, 400)
                 disconnect.assert_awaited_once_with(user.id)
+        async with get_async_db() as db:
+            self.assertIsNone(await db.get(AuthSession, 'old'))
         after = await Auths.get_auth_by_id(user.id)
         self.assertNotEqual(after.session_stamp, auth.session_stamp)
         self.assertIsNone(after.mfa.password_reset)
